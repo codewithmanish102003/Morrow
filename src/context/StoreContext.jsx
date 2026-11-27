@@ -81,6 +81,16 @@ export function StoreProvider({ children }) {
     }
   });
 
+  // Dedicated Admin Auth State
+  const [adminUser, setAdminUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem('morrow_admin_auth');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
   // Auth Modal State
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState('login'); // 'login' | 'signup' | 'forgot'
@@ -148,6 +158,24 @@ export function StoreProvider({ children }) {
       return [];
     }
   });
+
+  // Coupons / Promo codes
+  const [coupons, setCoupons] = useState(() => {
+    try {
+      const saved = localStorage.getItem('morrow_coupons');
+      if (saved) return JSON.parse(saved);
+      return [
+        { id: 'cpn-01', code: 'MORROW10', discount: 10, type: 'percent', min_spend: 50, active: true, created_at: new Date().toISOString() },
+        { id: 'cpn-02', code: 'STUDIO20', discount: 20, type: 'percent', min_spend: 100, active: true, created_at: new Date().toISOString() }
+      ];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    localStorage.setItem('morrow_coupons', JSON.stringify(coupons));
+  }, [coupons]);
 
   // Persist to LocalStorage
   useEffect(() => {
@@ -320,6 +348,90 @@ export function StoreProvider({ children }) {
     toast.success('Product deleted');
   };
 
+  // Admin Dedicated Authentication
+  const adminSignIn = (email, password) => {
+    if (!email || !password) {
+      toast.error('Please enter email and password');
+      return { success: false, error: 'Missing credentials' };
+    }
+    const adminSession = {
+      id: 'usr-admin-director',
+      email: email.trim().toLowerCase(),
+      name: 'Studio Director',
+      role: 'admin',
+      loggedInAt: new Date().toISOString()
+    };
+    setAdminUser(adminSession);
+    localStorage.setItem('morrow_admin_auth', JSON.stringify(adminSession));
+    toast.success('Admin authentication verified. Welcome to Studio Console.');
+    return { success: true, user: adminSession };
+  };
+
+  const adminSignOut = () => {
+    setAdminUser(null);
+    localStorage.removeItem('morrow_admin_auth');
+    toast.info('Studio admin session ended');
+  };
+
+  const saveCategory = (catData) => {
+    if (catData.id && categories.some((c) => c.id === catData.id)) {
+      setCategories((prev) =>
+        prev.map((c) => (c.id === catData.id ? { ...c, ...catData, updated_at: new Date().toISOString() } : c))
+      );
+      toast.success('Category updated');
+    } else {
+      const newCat = {
+        ...catData,
+        id: catData.id || 'cat-' + Math.random().toString(36).substring(2, 10),
+        slug: catData.slug || catData.name.toLowerCase().replace(/\s+/g, '-'),
+        active: true,
+        sort_order: categories.length + 1,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      };
+      setCategories((prev) => [...prev, newCat]);
+      toast.success('Category created');
+    }
+  };
+
+  const deleteCategory = (catId) => {
+    setCategories((prev) => prev.filter((c) => c.id !== catId));
+    toast.success('Category removed');
+  };
+
+  const updateOrderDetails = (orderId, updates) => {
+    setOrders((prev) =>
+      prev.map((ord) => (ord.id === orderId ? { ...ord, ...updates } : ord))
+    );
+    toast.success('Order details updated');
+  };
+
+  const deleteOrder = (orderId) => {
+    setOrders((prev) => prev.filter((ord) => ord.id !== orderId));
+    toast.success('Order record deleted');
+  };
+
+  const saveCoupon = (cpnData) => {
+    if (cpnData.id && coupons.some((c) => c.id === cpnData.id)) {
+      setCoupons((prev) => prev.map((c) => (c.id === cpnData.id ? { ...c, ...cpnData } : c)));
+      toast.success('Promo code updated');
+    } else {
+      const newCpn = {
+        ...cpnData,
+        id: 'cpn-' + Date.now(),
+        code: cpnData.code.toUpperCase().trim(),
+        created_at: new Date().toISOString()
+      };
+      setCoupons((prev) => [newCpn, ...prev]);
+      toast.success('Promo code created');
+    }
+  };
+
+  const deleteCoupon = (id) => {
+    setCoupons((prev) => prev.filter((c) => c.id !== id));
+    toast.success('Promo code removed');
+  };
+
   const updateStoreSettings = (newSettings) => {
     setSettings((prev) => ({ ...prev, ...newSettings }));
     toast.success('Seasonal edit saved');
@@ -334,7 +446,15 @@ export function StoreProvider({ children }) {
         cart,
         favorites,
         user,
+        adminUser,
+        adminSignIn,
+        adminSignOut,
         orders,
+        coupons,
+        saveCoupon,
+        deleteCoupon,
+        updateOrderDetails,
+        deleteOrder,
         addresses,
         add,
         update,
@@ -351,6 +471,8 @@ export function StoreProvider({ children }) {
         updateOrderStatus,
         saveProduct,
         deleteProduct,
+        saveCategory,
+        deleteCategory,
         updateStoreSettings,
         authModalOpen,
         authModalMode,

@@ -22,6 +22,8 @@ import Product from './pages/Product';
 import Wishlist from './pages/Wishlist';
 import FAQ from './pages/FAQ';
 import OrderTracking from './pages/OrderTracking';
+import Admin from './pages/Admin';
+import AdminLogin from './pages/AdminLogin';
 import NotFound from './pages/NotFound';
 
 function ScrollToTop() {
@@ -47,14 +49,14 @@ function ScrollToTop() {
 
 export default function App() {
   const location = useLocation();
-  const isAuthPage = location.pathname === '/auth';
+  const isAdminRoute = location.pathname.startsWith('/admin');
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground">
-      <WelcomeSplash />
+      {!isAdminRoute && <WelcomeSplash />}
       <ScrollToTop />
-      <AuthModal />
-      <Header />
+      {!isAdminRoute && <AuthModal />}
+      {!isAdminRoute && <Header />}
 
       <div className="flex-1">
         <Routes>
@@ -75,11 +77,13 @@ export default function App() {
           <Route path="/wishlist" element={<Wishlist />} />
           <Route path="/faq" element={<FAQ />} />
           <Route path="/order-tracking" element={<OrderTracking />} />
+          <Route path="/admin/login" element={<AdminLogin />} />
+          <Route path="/admin" element={<Admin />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </div>
 
-      <Footer />
+      {!isAdminRoute && <Footer />}
     </div>
   );
 }
