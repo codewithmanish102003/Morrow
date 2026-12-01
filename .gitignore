@@ -37,3 +37,5 @@ Thumbs.db
 .stylelintcache
 *.tsbuildinfo
 .vite/
+.next/
+morrow.db*

@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { initialCategories, initialProducts, initialSettings } from '../data/catalog';
 import { toast } from 'sonner';
+import api from '../services/api';
 
 const StoreContext = createContext(null);
 
@@ -214,6 +215,42 @@ export function StoreProvider({ children }) {
     localStorage.setItem('morrow_addresses', JSON.stringify(addresses));
   }, [addresses]);
 
+  // Synchronize with Node.js backend when online
+  useEffect(() => {
+    let active = true;
+    async function syncBackendData() {
+      try {
+        const [prodRes, catRes, setRes, cpnRes, ordRes] = await Promise.allSettled([
+          api.getProducts(),
+          api.getCategories(),
+          api.getSettings(),
+          api.getCoupons(),
+          api.getOrders()
+        ]);
+        if (!active) return;
+        if (prodRes.status === 'fulfilled' && prodRes.value?.products?.length) {
+          setProducts(prodRes.value.products);
+        }
+        if (catRes.status === 'fulfilled' && catRes.value?.categories?.length) {
+          setCategories(catRes.value.categories);
+        }
+        if (setRes.status === 'fulfilled' && setRes.value?.settings) {
+          setSettings(setRes.value.settings);
+        }
+        if (cpnRes.status === 'fulfilled' && cpnRes.value?.coupons?.length) {
+          setCoupons(cpnRes.value.coupons);
+        }
+        if (ordRes.status === 'fulfilled' && ordRes.value?.orders?.length) {
+          setOrders(ordRes.value.orders);
+        }
+      } catch {
+        // Fallback silently to localStorage
+      }
+    }
+    syncBackendData();
+    return () => { active = false; };
+  }, []);
+
   // Cart operations
   const add = (item) => {
     setCart((prev) => {
@@ -253,6 +290,17 @@ export function StoreProvider({ children }) {
   // Auth operations
   const signIn = async (email, password) => {
     // Demo login
+    try {
+      const res = await api.login({ email, password });
+      if (res?.success && res.user) {
+        setUser(res.user);
+        if (res.token) localStorage.setItem('morrow_auth_token', res.token);
+        toast.success('Welcome back to Morrow');
+        return { user: res.user, error: null };
+      }
+    } catch (err) {
+      // Local fallback for smooth demo experience
+    }
     const isAdmin = email.toLowerCase().includes('admin');
     const signedInUser = {
       id: isAdmin ? 'usr-admin-01' : 'usr-' + Math.random().toString(36).slice(2, 9),
@@ -267,6 +315,17 @@ export function StoreProvider({ children }) {
   };
 
   const signUp = async (name, email, password) => {
+    try {
+      const res = await api.register({ name, email, password });
+      if (res?.success && res.user) {
+        setUser(res.user);
+        if (res.token) localStorage.setItem('morrow_auth_token', res.token);
+        toast.success('Account created successfully');
+        return { user: res.user, error: null };
+      }
+    } catch (err) {
+      // Local fallback
+    }
     const newUser = {
       id: 'usr-' + Math.random().toString(36).slice(2, 9),
       email,
@@ -281,12 +340,16 @@ export function StoreProvider({ children }) {
 
   const signOut = () => {
     setUser(null);
+    localStorage.removeItem('morrow_auth_token');
     toast.info('Signed out');
   };
 
-  const updateProfile = (data) => {
+  const updateProfile = async (data) => {
     if (!user) return;
     setUser((prev) => ({ ...prev, ...data }));
+    try {
+      await api.updateProfile(data);
+    } catch {}
     toast.success('Profile updated');
   };
 
@@ -314,6 +377,8 @@ export function StoreProvider({ children }) {
     };
     setOrders((prev) => [newOrder, ...prev]);
     clear();
+    // Asynchronously sync with backend SQLite
+    api.createOrder(newOrder).catch(() => {});
     return orderId;
   };
 
@@ -321,6 +386,7 @@ export function StoreProvider({ children }) {
     setOrders((prev) =>
       prev.map((ord) => (ord.id === orderId ? { ...ord, status: newStatus } : ord))
     );
+    api.updateOrderStatus(orderId, { status: newStatus }).catch(() => {});
     toast.success(`Order status updated to ${newStatus}`);
   };
 
@@ -330,6 +396,7 @@ export function StoreProvider({ children }) {
       setProducts((prev) =>
         prev.map((p) => (p.id === productData.id ? { ...p, ...productData, updated_at: new Date().toISOString() } : p))
       );
+      api.updateProduct(productData.id, productData).catch(() => {});
       toast.success('Product updated');
     } else {
       const newProd = {
@@ -339,21 +406,37 @@ export function StoreProvider({ children }) {
         updated_at: new Date().toISOString()
       };
       setProducts((prev) => [newProd, ...prev]);
+      api.createProduct(newProd).catch(() => {});
       toast.success('Product created');
     }
   };
 
   const deleteProduct = (productId) => {
     setProducts((prev) => prev.filter((p) => p.id !== productId));
+    api.deleteProduct(productId).catch(() => {});
     toast.success('Product deleted');
   };
 
   // Admin Dedicated Authentication
-  const adminSignIn = (email, password) => {
+  const adminSignIn = async (email, password) => {
     if (!email || !password) {
       toast.error('Please enter email and password');
       return { success: false, error: 'Missing credentials' };
     }
+
+    try {
+      const res = await api.adminLogin({ email, password });
+      if (res?.success && res.adminUser) {
+        setAdminUser(res.adminUser);
+        localStorage.setItem('morrow_admin_auth', JSON.stringify(res.adminUser));
+        if (res.token) localStorage.setItem('morrow_admin_token', res.token);
+        toast.success('Admin authentication verified. Welcome to Studio Console.');
+        return { success: true, user: res.adminUser };
+      }
+    } catch {
+      // Offline / demo fallback
+    }
+
     const adminSession = {
       id: 'usr-admin-director',
       email: email.trim().toLowerCase(),
@@ -370,6 +453,7 @@ export function StoreProvider({ children }) {
   const adminSignOut = () => {
     setAdminUser(null);
     localStorage.removeItem('morrow_admin_auth');
+    localStorage.removeItem('morrow_admin_token');
     toast.info('Studio admin session ended');
   };
 
@@ -378,6 +462,7 @@ export function StoreProvider({ children }) {
       setCategories((prev) =>
         prev.map((c) => (c.id === catData.id ? { ...c, ...catData, updated_at: new Date().toISOString() } : c))
       );
+      api.updateCategory(catData.id, catData).catch(() => {});
       toast.success('Category updated');
     } else {
       const newCat = {
@@ -390,12 +475,14 @@ export function StoreProvider({ children }) {
         updated_at: new Date().toISOString()
       };
       setCategories((prev) => [...prev, newCat]);
+      api.createCategory(newCat).catch(() => {});
       toast.success('Category created');
     }
   };
 
   const deleteCategory = (catId) => {
     setCategories((prev) => prev.filter((c) => c.id !== catId));
+    api.deleteCategory(catId).catch(() => {});
     toast.success('Category removed');
   };
 
@@ -403,17 +490,20 @@ export function StoreProvider({ children }) {
     setOrders((prev) =>
       prev.map((ord) => (ord.id === orderId ? { ...ord, ...updates } : ord))
     );
+    api.updateOrderStatus(orderId, updates).catch(() => {});
     toast.success('Order details updated');
   };
 
   const deleteOrder = (orderId) => {
     setOrders((prev) => prev.filter((ord) => ord.id !== orderId));
+    api.deleteOrder(orderId).catch(() => {});
     toast.success('Order record deleted');
   };
 
   const saveCoupon = (cpnData) => {
     if (cpnData.id && coupons.some((c) => c.id === cpnData.id)) {
       setCoupons((prev) => prev.map((c) => (c.id === cpnData.id ? { ...c, ...cpnData } : c)));
+      api.createCoupon(cpnData).catch(() => {});
       toast.success('Promo code updated');
     } else {
       const newCpn = {
@@ -423,17 +513,20 @@ export function StoreProvider({ children }) {
         created_at: new Date().toISOString()
       };
       setCoupons((prev) => [newCpn, ...prev]);
+      api.createCoupon(newCpn).catch(() => {});
       toast.success('Promo code created');
     }
   };
 
   const deleteCoupon = (id) => {
     setCoupons((prev) => prev.filter((c) => c.id !== id));
+    api.deleteCoupon(id).catch(() => {});
     toast.success('Promo code removed');
   };
 
   const updateStoreSettings = (newSettings) => {
     setSettings((prev) => ({ ...prev, ...newSettings }));
+    api.updateSettings(newSettings).catch(() => {});
     toast.success('Seasonal edit saved');
   };
 
